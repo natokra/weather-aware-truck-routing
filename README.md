@@ -41,6 +41,9 @@ No API keys needed.
 - Public OSRM/Photon demo servers are rate-limited; swap `OSRM_URL` / `PHOTON_URL` for self-hosted ones in production.
 - Not done: user accounts, saved trips, truck-specific restrictions (height/weight bridges, hazmat).
 
-## Deploy
-- API: Render blueprint in `render.yaml` (set `CORS_ORIGINS` to the frontend URL if not on vercel.app).
-- Frontend: Vercel, root `frontend`, env `VITE_API_URL=https://<api>.onrender.com`.
+## Deploy (both on Vercel)
+- Live app: https://weather-aware-truck-routing-lilac.vercel.app
+- API: https://weather-aware-truck-routing-api-beryl.vercel.app (Vercel auto-detects Django; root directory `backend`;
+  env `DEBUG=0`, `SECRET_KEY`, `CORS_ORIGIN_REGEX=^https://.*\.vercel\.app$`).
+- Frontend: root directory `frontend`, env `VITE_API_URL=<API url>`.
+- Caveat: the response cache is in-memory per serverless instance, so it is warm only while an instance lives.
