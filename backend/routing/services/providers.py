@@ -1,5 +1,7 @@
 """Third-party API clients: OSRM (routing), Photon (geocoding), Open-Meteo (weather)."""
 import math
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import requests
@@ -18,12 +20,16 @@ class UpstreamError(Exception):
 
 
 def _get(url, **params):
-    try:
-        r = requests.get(url, params=params, timeout=TIMEOUT, headers=UA)
-        r.raise_for_status()
-        return r.json()
-    except (requests.RequestException, ValueError) as e:
-        raise UpstreamError(f"{url.split('/')[2]}: {e}") from e
+    for attempt in range(3):
+        try:
+            r = requests.get(url, params=params, timeout=TIMEOUT, headers=UA)
+            if r.status_code == 429 and attempt < 2:  # free-tier rate limit: back off and retry
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            r.raise_for_status()
+            return r.json()
+        except (requests.RequestException, ValueError) as e:
+            raise UpstreamError(f"{url.split('/')[2]}: {e}") from None
 
 
 # ---------- geocoding ----------
@@ -129,9 +135,11 @@ def forecast_series(points, start: datetime, end: datetime, chunk=40) -> list:
     for k, p in zip(keys, points):
         if k not in res and (k, p) not in missing:
             missing.append((k, p))
-    for i in range(0, len(missing), chunk):
-        part = missing[i:i + chunk]
-        for (k, _), series in zip(part, _weather_batch([p for _, p in part], s, e)):
+    parts = [missing[i:i + chunk] for i in range(0, len(missing), chunk)]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        batches = list(pool.map(lambda part: _weather_batch([p for _, p in part], s, e), parts))
+    for part, got in zip(parts, batches):
+        for (k, _), series in zip(part, got):
             res[k] = series
             cache.set(k, series, 1800)
     return [res[k] for k in keys]

@@ -63,3 +63,43 @@ def test_checkpoints_eta_and_segments():
     assert cps[-1]["mile"] == round(total, 1)
     assert cps[0]["eta"] == dep and cps[-1]["eta"] == dep + timedelta(hours=2)
     assert sum(c["segment_miles"] for c in cps) == pytest.approx(total)
+
+
+# ---- integration: analyze() with mocked providers ----
+from django.test import override_settings  # noqa: E402
+from routing.services import providers  # noqa: E402
+
+
+def _line(lat0):
+    return [(lat0, -100.0 + i * 0.1) for i in range(0, 21)]  # ~106 mi east-west
+
+
+def test_analyze_prefers_calmer_route(monkeypatch):
+    dep = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+    routes = [{"line": _line(40.0), "hours": 2.0, "summary": "via A"}, {"line": _line(41.0), "hours": 2.5, "summary": "via B"}]
+    monkeypatch.setattr(providers, "get_routes", lambda o, d, n=3: routes)
+
+    def fake_series(points, start, end, chunk=40):
+        n = int((end - start).total_seconds() // 3600) + 1
+        times = [start.replace(minute=0, second=0, microsecond=0) + timedelta(hours=i) for i in range(n)]
+        # route A (lat 40) is windy (50 mph), route B (lat 41) calm
+        return [{"times": times, "wind": [50.0 if abs(p[0] - 40.0) < 0.5 else 5.0] * n, "rain": [0] * n, "snow": [0] * n}
+                for p in points]
+
+    monkeypatch.setattr(providers, "forecast_series", fake_series)
+    res = analysis.analyze((40.0, -100.0), (40.0, -98.0), dep, 20_000, 25)
+    assert res["recommended_id"] == 1
+    a, b = (r["metrics"] for r in res["routes"])
+    assert a["severe_miles"] > 100 and b["severe_miles"] == 0
+    assert "Severe" in res["reason"]
+    # heavy load turns the same wind into No Travel
+    heavy = analysis.analyze((40.0, -100.0), (40.0, -98.0), dep, 50_000, 25)
+    assert heavy["routes"][0]["metrics"]["no_travel_miles"] > 100
+
+
+def test_analyze_endpoint_validation(client):
+    r = client.post("/api/analyze", {"origin": {"lat": 1, "lon": 1}}, content_type="application/json")
+    assert r.status_code == 400
+    r = client.post("/api/analyze", {"origin": {"lat": 1, "lon": 1}, "destination": {"lat": 2, "lon": 2},
+                                     "departure_time": "2020-01-01T00:00:00Z", "load_lb": 1000}, content_type="application/json")
+    assert r.status_code == 400  # outside forecast window

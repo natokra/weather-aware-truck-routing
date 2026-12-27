@@ -21,9 +21,11 @@ export function MapView({ data, selected, onSelect, heat, hour, showHeat }: Prop
   const pending = useRef<(() => void)[]>([]);
   const popup = useRef(new maplibregl.Popup({ closeButton: false, offset: 10 }));
   const latest = useRef({ onSelect });
-  latest.current = { onSelect };
+  useEffect(() => { latest.current = { onSelect }; });
 
   useEffect(() => {
+    ready.current = false; // StrictMode mounts twice; the flag must belong to this map instance
+    pending.current = [];
     const m = new maplibregl.Map({
       container: el.current!, style: "https://tiles.openfreemap.org/styles/positron",
       center: [-96, 38.5], zoom: 3.6, attributionControl: { compact: true },

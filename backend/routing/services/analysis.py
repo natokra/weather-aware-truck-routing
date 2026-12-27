@@ -24,23 +24,36 @@ def build_checkpoints(route, depart: datetime, step: int):
     return cps, total
 
 
-def score_checkpoints(cps, load_lb):
-    """Attach weather + risk to each checkpoint using the forecast at its own ETA."""
-    last = cps[-1]["eta"]
-    first = cps[0]["eta"]
-    if not providers.forecast_window_ok(first) or not providers.forecast_window_ok(last):
-        for c in cps:
-            c.update(wind=None, rain=None, snow=None, risk=None)
-        return False
-    series = providers.forecast_series([(c["lat"], c["lon"]) for c in cps],
-                                       first - timedelta(hours=1), last + timedelta(hours=1))
-    for c, s in zip(cps, series):
-        v = providers.value_at(s, c["eta"])
-        if v is None:
-            c.update(wind=None, rain=None, snow=None, risk=None)
-        else:
+MAX_LOOKUPS = 300  # keeps one analysis inside Open-Meteo's free-tier limits (600 location-calls/min)
+
+
+def _snap(c, grid):
+    return (round(round(c["lat"] / grid) * grid, 2), round(round(c["lon"] / grid) * grid, 2))
+
+
+def _pick_grid(cps):
+    """Finest grid (deg) whose unique lookup count fits MAX_LOOKUPS. Models are ~0.1-0.25 deg anyway."""
+    for grid in (0.1, 0.25, 0.5):
+        if len({_snap(c, grid) for c in cps}) <= MAX_LOOKUPS:
+            return grid
+    return 0.5
+
+
+def score_all(cps_lists, load_lb):
+    """Attach weather + risk to every checkpoint using the forecast at its own ETA (one deduped fetch)."""
+    every = [c for cps in cps_lists for c in cps]
+    first, last = min(c["eta"] for c in every), max(c["eta"] for c in every)
+    for c in every:
+        c.update(wind=None, rain=None, snow=None, risk=None)
+    if not (providers.forecast_window_ok(first) and providers.forecast_window_ok(last)):
+        return
+    grid = _pick_grid(every)
+    pts = list(dict.fromkeys(_snap(c, grid) for c in every))
+    by_pt = dict(zip(pts, providers.forecast_series(pts, first - timedelta(hours=1), last + timedelta(hours=1))))
+    for c in every:
+        v = providers.value_at(by_pt[_snap(c, grid)], c["eta"])
+        if v is not None:
             c.update(wind=v[0], rain=v[1], snow=v[2], risk=classify(*v, load_lb))
-    return True
 
 
 def summarize(cps, total, hours):
@@ -84,16 +97,21 @@ def explain(best, others) -> str:
     return "Weather risk is equivalent across routes; this one is the fastest."
 
 
+def _thin(line, max_pts=1500):
+    """Stride-decimate a polyline for the wire (keeps the last vertex); full resolution is not needed on screen."""
+    k = -(-len(line) // max_pts)
+    pts = line[::k]
+    return pts if pts[-1] == line[-1] else pts + [line[-1]]
+
+
 def analyze(origin, dest, depart: datetime, load_lb: float, step: int) -> dict:
     routes = providers.get_routes(origin, dest)
-    out, metrics = [], []
-    for idx, r in enumerate(routes):
-        cps, total = build_checkpoints(r, depart, step)
-        score_checkpoints(cps, load_lb)
-        m = summarize(cps, total, r["hours"])
-        metrics.append(m)
-        out.append({"id": idx, "summary": r["summary"], "geometry": [[lo, la] for la, lo in r["line"]],
-                    "arrival": depart + timedelta(hours=r["hours"]), "metrics": m, "checkpoints": cps})
+    built = [build_checkpoints(r, depart, step) for r in routes]
+    score_all([cps for cps, _ in built], load_lb)
+    metrics = [summarize(cps, total, r["hours"]) for r, (cps, total) in zip(routes, built)]
+    out = [{"id": i, "summary": r["summary"], "geometry": [[round(lo, 5), round(la, 5)] for la, lo in _thin(r["line"])],
+            "arrival": depart + timedelta(hours=r["hours"]), "metrics": m, "checkpoints": cps}
+           for i, (r, (cps, _), m) in enumerate(zip(routes, built, metrics))]
     best = recommend(metrics)
     for i, o in enumerate(out):
         o["recommended"] = i == best

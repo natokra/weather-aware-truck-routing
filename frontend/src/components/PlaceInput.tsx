@@ -12,7 +12,7 @@ export function PlaceInput({ label, value, onChange }: Props) {
   const ctl = useRef<AbortController | undefined>(undefined);
 
   useEffect(() => {
-    if (value || text.trim().length < 3) return setOptions([]);
+    if (value || text.trim().length < 3) return;
     const t = setTimeout(() => {
       ctl.current?.abort();
       ctl.current = new AbortController();
@@ -29,7 +29,7 @@ export function PlaceInput({ label, value, onChange }: Props) {
       <input
         id={id} value={text} autoComplete="off" placeholder="City or address" role="combobox"
         aria-expanded={open && options.length > 0} aria-controls={`${id}-list`} aria-autocomplete="list"
-        onChange={(e) => { setText(e.target.value); onChange(null); setOpen(true); }}
+        onChange={(e) => { setText(e.target.value); onChange(null); setOpen(true); if (e.target.value.trim().length < 3) setOptions([]); }}
         onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 120)}
         onKeyDown={(e) => {
           if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(a + 1, options.length - 1)); }

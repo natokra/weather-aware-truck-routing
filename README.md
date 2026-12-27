@@ -36,6 +36,7 @@ No API keys needed.
 - No Travel is ranked before Severe (a route you cannot drive is worse than a severe one). Severe/High miles within the same 5-mile bucket count as a tie so time can break it; otherwise tiny differences would make travel time irrelevant.
 - Wind uses sustained 10 m speed, not gusts.
 - Checkpoints outside the forecast window (now+15 days) have no risk; the UI flags the covered share.
+- Open-Meteo's free tier is rate limited. Weather is fetched once per analysis for all routes, deduplicated on a ~0.1 deg grid (coarsened to 0.25/0.5 deg only when a very long trip would need >300 lookups), cached 30 min, with retry on HTTP 429. Responses are gzipped and route geometry is thinned to <=1,500 points.
 - Heatmap risk uses the entered load; intensity is a density blend of nearby points, not a measured field.
 - Public OSRM/Photon demo servers are rate-limited; swap `OSRM_URL` / `PHOTON_URL` for self-hosted ones in production.
 - Not done: user accounts, saved trips, truck-specific restrictions (height/weight bridges, hazmat).
