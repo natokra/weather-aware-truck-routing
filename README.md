@@ -12,7 +12,7 @@ pip install -r requirements-dev.txt -r requirements.txt
 python manage.py runserver 8000        # tests: pytest
 
 # frontend
-cd frontend && npm install && npm run dev   # http://localhost:5173, API at VITE_API_URL (default http://localhost:8000)
+cd frontend && npm install && npm run dev   # tests: npm test; http://localhost:5173, API at VITE_API_URL (default http://localhost:8000)
 ```
 No API keys needed.
 
